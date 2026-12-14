@@ -5,13 +5,17 @@ use gpui_kit::{
 };
 use std::{cell::Cell, rc::Rc, time::Instant};
 
-const FONT: Pixels = px(13.);
-const ROW: Pixels = px(32.);
 const PAD: Pixels = px(6.);
 const INSET: Pixels = px(10.);
 const ICON: Pixels = px(15.);
 const GAP: Pixels = px(10.);
-const KEYS: &str = "Consolas";
+
+struct Metrics {
+    label: Pixels,
+    shortcut: Pixels,
+    family: SharedString,
+    row: Pixels,
+}
 
 pub struct PopupOption {
     label: SharedString,
@@ -117,16 +121,25 @@ impl OptionsPopup {
         self
     }
 
-    fn bounds(&self, window: &Window) -> (Bounds<Pixels>, bool, Pixels) {
+    fn bounds(&self, window: &Window, metrics: &Metrics) -> (Bounds<Pixels>, bool, Pixels) {
         let icons = self.rows.iter().any(|r| r.icon.is_some());
         let measure = |text: &SharedString, mono| {
             let mut run = window.text_style().to_run(text.len());
             if mono {
-                run.font.family = KEYS.into();
+                run.font.family = metrics.family.clone();
             }
             window
                 .text_system()
-                .shape_line(text.clone(), FONT, &[run], None)
+                .shape_line(
+                    text.clone(),
+                    if mono {
+                        metrics.shortcut
+                    } else {
+                        metrics.label
+                    },
+                    &[run],
+                    None,
+                )
                 .width()
                 .ceil()
         };
@@ -154,7 +167,7 @@ impl OptionsPopup {
             + if keys > px(0.) { keys + GAP } else { px(0.) };
         let view = window.viewport_size();
         let width = (columns.max(header.width) + PAD * 2. + px(2.)).min(view.width);
-        let mut height = (ROW * self.rows.len() as f32 + header.height + PAD * 2.)
+        let mut height = (metrics.row * self.rows.len() as f32 + header.height + PAD * 2.)
             .min(px(430.))
             .min(view.height);
         let Some(anchor) = self.anchor else {
@@ -177,7 +190,7 @@ impl OptionsPopup {
         } else {
             height > below && above > below
         };
-        height = height.min(above.max(below).max(ROW + PAD * 2.));
+        height = height.min(above.max(below).max(metrics.row + PAD * 2.));
         let y = if prefer_above { above - height } else { top }.clamp(px(0.), view.height - height);
         (
             Bounds::new(point(x, y), size(width, height)),
@@ -189,7 +202,15 @@ impl OptionsPopup {
 
 impl RenderOnce for OptionsPopup {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let (bounds, icons, keys) = self.bounds(window);
+        let label = window.rem_size() * (13. / 16.);
+        let shortcut = cx.theme().mono_font_size;
+        let metrics = Metrics {
+            label,
+            shortcut,
+            family: cx.theme().mono_font_family.clone(),
+            row: px(32.).max(label.max(shortcut) * 1.5 + px(6.)),
+        };
+        let (bounds, icons, keys) = self.bounds(window, &metrics);
         let state = window.use_keyed_state((self.id.clone(), "scroll"), cx, |_, _| {
             (ScrollHandle::new(), Cell::new(None))
         });
@@ -223,7 +244,7 @@ impl RenderOnce for OptionsPopup {
             .opacity(0.5 + 0.5 * opacity)
             .bg(theme.popover)
             .text_color(theme.foreground)
-            .text_size(FONT)
+            .text_size(metrics.label)
             .overflow_y_scroll()
             .track_scroll(scroll)
             .occlude();
@@ -244,7 +265,7 @@ impl RenderOnce for OptionsPopup {
                     .aria_label(row.label.clone())
                     .flex()
                     .items_center()
-                    .h(ROW)
+                    .h(metrics.row)
                     .flex_shrink_0()
                     .px(INSET)
                     .gap(GAP)
@@ -277,7 +298,8 @@ impl RenderOnce for OptionsPopup {
                                 .flex_shrink_0()
                                 .truncate()
                                 .text_right()
-                                .font_family(KEYS)
+                                .font_family(metrics.family.clone())
+                                .text_size(metrics.shortcut)
                                 .text_color(theme.muted_foreground)
                                 .children(row.shortcut),
                         )
