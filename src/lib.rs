@@ -4,6 +4,7 @@
 
 pub mod chrome;
 mod icon_button;
+pub mod motion;
 mod number;
 mod options;
 mod segments;

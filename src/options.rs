@@ -1,14 +1,23 @@
+use crate::motion::SlidingHighlights;
 use gpui_kit::{
     component::{ActiveTheme, Icon, Sizable},
     prelude::FluentBuilder,
     *,
 };
-use std::{cell::Cell, rc::Rc, time::Instant};
+use std::{cell::RefCell, rc::Rc, time::Instant};
 
 const PAD: Pixels = px(6.);
 const INSET: Pixels = px(10.);
 const ICON: Pixels = px(15.);
 const GAP: Pixels = px(10.);
+
+#[derive(Default)]
+struct ListState {
+    rows: Vec<(SharedString, Option<SharedString>)>,
+    opened: Option<Instant>,
+    revision: usize,
+    target: Option<(usize, Pixels, usize)>,
+}
 
 struct Metrics {
     label: Pixels,
@@ -212,15 +221,37 @@ impl RenderOnce for OptionsPopup {
         };
         let (bounds, icons, keys) = self.bounds(window, &metrics);
         let state = window.use_keyed_state((self.id.clone(), "scroll"), cx, |_, _| {
-            (ScrollHandle::new(), Cell::new(None))
+            (ScrollHandle::new(), RefCell::new(ListState::default()))
         });
         let (scroll, previous) = state.read(cx);
-        let target = (self.highlighted, self.opened, bounds.size.height);
-        if previous.replace(Some(target)) != Some(target)
+        let mut previous = previous.borrow_mut();
+        if previous.opened != self.opened
+            || !previous
+                .rows
+                .iter()
+                .map(|(label, shortcut)| (label, shortcut))
+                .eq(self.rows.iter().map(|row| (&row.label, &row.shortcut)))
+        {
+            previous.opened = self.opened;
+            previous.rows = self
+                .rows
+                .iter()
+                .map(|row| (row.label.clone(), row.shortcut.clone()))
+                .collect();
+            previous.revision = previous.revision.wrapping_add(1);
+        }
+        let revision = previous.revision;
+        let target = self.highlighted.map(|i| (i, bounds.size.height, revision));
+        if previous.target != target
             && let Some(index) = self.highlighted
         {
             scroll.scroll_to_item(index + usize::from(self.header.is_some()));
         }
+        previous.target = target;
+        let scroll = scroll.clone();
+        let highlights = window.with_element_namespace(self.id.clone(), |window| {
+            SlidingHighlights::new(("option-highlights", revision), self.highlighted, window)
+        });
         let opacity = self
             .opened
             .filter(|_| !cx.reduce_motion())
@@ -229,7 +260,7 @@ impl RenderOnce for OptionsPopup {
             window.request_animation_frame();
         }
         let theme = cx.theme();
-        let mut list = div()
+        let body = div()
             .id(self.id)
             .absolute()
             .left(bounds.origin.x)
@@ -245,9 +276,15 @@ impl RenderOnce for OptionsPopup {
             .bg(theme.popover)
             .text_color(theme.foreground)
             .text_size(metrics.label)
-            .overflow_y_scroll()
-            .track_scroll(scroll)
             .occlude();
+        let mut list = div()
+            .id(("option-rows", revision))
+            .size_full()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .overflow_y_scroll()
+            .track_scroll(&scroll);
         if let Some((header, size)) = self.header {
             list = list.child(div().flex_shrink_0().h(size.height).child(header));
         }
@@ -259,8 +296,8 @@ impl RenderOnce for OptionsPopup {
             };
             let select = self.select.clone();
             list = list.child(
-                div()
-                    .id(i)
+                highlights
+                    .item(i, div().id(i))
                     .role(Role::Button)
                     .aria_label(row.label.clone())
                     .flex()
@@ -271,16 +308,11 @@ impl RenderOnce for OptionsPopup {
                     .gap(GAP)
                     .rounded(px(7.))
                     .text_color(color)
-                    .when(self.highlighted == Some(i), |el| {
-                        el.bg(theme.secondary_hover)
-                    })
                     .when_some(select, |el, select| {
-                        el.cursor_pointer()
-                            .hover(|s| s.bg(theme.secondary_active))
-                            .on_click(move |_, w, cx| {
-                                cx.stop_propagation();
-                                select(&i, w, cx);
-                            })
+                        el.cursor_pointer().on_click(move |_, w, cx| {
+                            cx.stop_propagation();
+                            select(&i, w, cx);
+                        })
                     })
                     .when(icons, |el| {
                         el.child(
@@ -318,6 +350,15 @@ impl RenderOnce for OptionsPopup {
             }
             root = root.child(backdrop);
         }
-        root.child(list)
+        root.child(
+            body.child(highlights.paint(
+                theme.secondary_active.opacity(0.6).into(),
+                theme.secondary_hover.into(),
+                px(7.),
+                Some(scroll),
+                true,
+            ))
+            .child(list),
+        )
     }
 }
