@@ -29,6 +29,7 @@ struct Metrics {
 pub struct PopupOption {
     label: SharedString,
     shortcut: Option<SharedString>,
+    shortcut_view: Option<(Pixels, AnyElement)>,
     icon: Option<Icon>,
     danger: bool,
 }
@@ -46,6 +47,7 @@ impl PopupOption {
         Self {
             label: single_line(label.into()),
             shortcut: None,
+            shortcut_view: None,
             icon: None,
             danger: false,
         }
@@ -53,6 +55,18 @@ impl PopupOption {
     pub fn shortcut(mut self, text: impl Into<SharedString>) -> Self {
         let text = single_line(text.into());
         self.shortcut = (!text.is_empty()).then_some(text);
+        self.shortcut_view = None;
+        self
+    }
+    /// Replace the shortcut text with a measured element, retaining its label for list identity.
+    pub fn shortcut_element(
+        mut self,
+        label: impl Into<SharedString>,
+        width: Pixels,
+        view: impl IntoElement,
+    ) -> Self {
+        self = self.shortcut(label);
+        self.shortcut_view = Some((width, view.into_any_element()));
         self
     }
     pub fn icon(mut self, icon: Icon) -> Self {
@@ -161,8 +175,10 @@ impl OptionsPopup {
         let keys = self
             .rows
             .iter()
-            .filter_map(|r| r.shortcut.as_ref())
-            .map(|s| measure(s, true))
+            .filter_map(|r| match &r.shortcut_view {
+                Some((width, _)) => Some(*width),
+                None => r.shortcut.as_ref().map(|s| measure(s, true)),
+            })
             .max()
             .unwrap_or_default();
         let header = self
@@ -333,7 +349,10 @@ impl RenderOnce for OptionsPopup {
                                 .font_family(metrics.family.clone())
                                 .text_size(metrics.shortcut)
                                 .text_color(theme.muted_foreground)
-                                .children(row.shortcut),
+                                .children(match row.shortcut_view {
+                                    Some((_, view)) => Some(view),
+                                    None => row.shortcut.map(IntoElement::into_any_element),
+                                }),
                         )
                     }),
             );
