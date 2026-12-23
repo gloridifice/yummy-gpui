@@ -43,7 +43,8 @@ impl RenderOnce for Panel {
             .flex()
             .flex_col()
             .gap(px(8.))
-            .p(px(12.))
+            .px(px(16.))
+            .py(px(10.))
             .bg(t.tokens.button.background)
             .text_color(t.button_foreground)
             .border_1()
@@ -66,7 +67,7 @@ impl PanelTitleBuilder {
             open: None,
             default_open: true,
             on_change: None,
-            body: div().flex().flex_col().gap(px(8.)).pt(px(8.)),
+            body: div().w_full().flex().flex_col().gap(px(8.)).pt(px(8.)),
             frame: Panel::new(),
         }
     }
@@ -140,7 +141,7 @@ impl RenderOnce for CollapsiblePanel {
             cx,
         )
         .clamp(0., 1.);
-        let hover = cx.theme().tokens.button_hover.background;
+        let foreground = cx.theme().foreground;
         let trigger = AccordionTrigger::new((id.clone(), "toggle"))
             .open(open)
             .flex()
@@ -148,14 +149,19 @@ impl RenderOnce for CollapsiblePanel {
             .min_w_0()
             .items_center()
             .gap_2()
-            .py_1()
-            .rounded(cx.theme().radius)
             .font_medium()
-            .hover(move |s| s.bg(hover))
+            .group("panel-trigger")
             .child(
-                Icon::new(IconName::ChevronRight)
-                    .small()
-                    .rotate(percentage(progress * 0.25)),
+                div()
+                    .flex()
+                    .flex_none()
+                    .text_color(cx.theme().muted_foreground)
+                    .group_hover("panel-trigger", move |s| s.text_color(foreground))
+                    .child(
+                        Icon::new(IconName::ChevronRight)
+                            .small()
+                            .rotate(percentage(progress * 0.25)),
+                    ),
             )
             .child(self.title)
             .on_change(move |next, _, window, cx| {
